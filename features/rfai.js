@@ -219,7 +219,7 @@ async function askRF(bot, msg, question, context = {}) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const history = await getHistory(userId);
+    const history = await getHistory(chatId, userId);
 
     const contents = [
       ...history,
@@ -304,7 +304,7 @@ async function askRF(bot, msg, question, context = {}) {
       },
     ];
 
-    await saveHistory(userId, updatedHistory);
+    await saveHistory(chatId, userId, updatedHistory);
 
     for (const message of splitMessage(finalAnswer)) {
       await bot.sendMessage(chatId, message);
