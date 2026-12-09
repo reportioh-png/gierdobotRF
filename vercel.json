@@ -2,7 +2,12 @@
   "functions": {
     "api/*.js": {
       "maxDuration": 120,
-      "includeFiles": "{features,lib,data}/**"
+      "includeFiles": "{features,lib,data}/**",
+      "excludeFiles": "data/duid/**"
+    },
+    "api/duid.py": {
+      "maxDuration": 120,
+      "includeFiles": "data/duid/**"
     }
   }
 }

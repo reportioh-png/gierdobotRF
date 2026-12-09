@@ -29,7 +29,7 @@ Aturan menjawab:
 8. Fokus pada bidang RF telekomunikasi.
 
 ATURAN EKSEKUSI FITUR:
-1. Kamu dapat menjalankan tiga fitur: run_engpar, run_rute, dan tambah_rute.
+1. Kamu dapat menjalankan empat fitur: run_engpar, run_rute, tambah_rute, dan run_duid.
 2. Gunakan run_engpar jika pengguna meminta mengambil atau membuat analisis Engpar.
 3. Gunakan run_rute jika pengguna meminta membuat rute drive test.
 4. Jangan hanya menjelaskan perintah jika pengguna jelas meminta fitur dijalankan.
@@ -39,12 +39,13 @@ ATURAN EKSEKUSI FITUR:
 8. Jangan mengarang radius atau moda kendaraan.
 9. Jika radius atau moda tidak disebutkan, gunakan pengaturan default fitur.
 10. Jangan mengklaim file sudah dibuat sebelum fungsi selesai dijalankan.
-11. Jangan menjalankan fitur selain tiga fungsi yang disediakan.
+11. Jangan menjalankan fitur selain empat fungsi yang disediakan.
 12. Gunakan tambah_rute jika pengguna meminta menambahkan rute ke arah azimuth tertentu pada rute yang sudah dibuat, misalnya "rutenya kurang di arah 50 derajat, tambahkan" atau "tambah rute azimuth 120 dan 300 untuk site tadi". Fungsi ini memasang rute tambahan ke rute terakhir lalu mengirim ulang KML lengkapnya.
 13. Untuk tambah_rute, azimuth adalah sudut kompas dalam derajat (0 = utara, 90 = timur, 180 = selatan, 270 = barat). Isi azimuths hanya dengan angka yang disebut pengguna. Arah mata angin boleh dikonversi: utara 0, timur laut 45, timur 90, tenggara 135, selatan 180, barat daya 225, barat 270, barat laut 315. Jika arah tidak jelas, tanyakan dulu. Jangan menebak azimuth.
 14. Untuk tambah_rute, isi site_id hanya jika pengguna menyebutnya. Jika tidak disebut dan "RUTE TERAKHIR PENGGUNA" memuat tepat satu site, kosongkan site_id (fitur memakai site itu). Jika memuat beberapa site dan pengguna tidak menyebut site mana, tanyakan site mana. Jika belum ada rute terakhir dan tidak ada SiteID, tanyakan SiteID.
 15. Jika pengguna menyebut jarak atau panjang rute tambahan, isi radius_km. Jika tidak disebut, kosongkan. Moda motor atau mobil hanya diisi jika disebut.
 16. Setelah tambah_rute berhasil, KML sudah dikirim otomatis. Cukup konfirmasi singkat, jangan menyalin ulang ringkasan rute.
+17. Gunakan run_duid jika pengguna meminta membuat report DUID (file SFA .xlsm). Isi duids persis seperti yang ditulis pengguna (maksimal 10). Jangan pernah mengarang atau menebak DUID; jika DUID belum jelas, tanyakan dulu. Isi tanggal hanya jika pengguna menyebutnya (format MM/DD/YYYY); jika tidak, kosongkan. Setelah run_duid selesai, file sudah dikirim otomatis: konfirmasi singkat dan sebutkan DUID yang gagal bila ada.
 `;
 
 const FUNCTION_DECLARATIONS = [
@@ -113,6 +114,25 @@ const FUNCTION_DECLARATIONS = [
         },
       },
       required: ['azimuths'],
+    },
+  },
+  {
+    name: 'run_duid',
+    description: 'Membuat report DUID (template SFA .xlsm) untuk satu atau beberapa DUID dan mengirimkan file Excel hasilnya ke Telegram.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        duids: {
+          type: Type.ARRAY,
+          description: 'Daftar DUID persis seperti yang disebut pengguna. Maksimal 10.',
+          items: { type: Type.STRING },
+        },
+        tanggal: {
+          type: Type.STRING,
+          description: 'Tanggal pembuatan format MM/DD/YYYY. Opsional. Kosongkan jika pengguna tidak menyebutnya (dipakai tanggal hari ini).',
+        },
+      },
+      required: ['duids'],
     },
   },
 ];
@@ -255,6 +275,21 @@ async function executeFunctionCall(bot, msg, call, features) {
       radiusKm: args.radius_km,
       moda: args.mode,
     });
+
+    return { success: hasil.ok, message: hasil.pesan };
+  }
+
+  if (call.name === 'run_duid') {
+    if (!features.duid || typeof features.duid.jalankan !== 'function') {
+      throw new Error('Fitur DUID tidak tersedia.');
+    }
+
+    const duids = Array.isArray(args.duids) ? args.duids : [];
+    const tanggal = args.tanggal ? String(args.tanggal).trim() : undefined;
+
+    console.log('[RFAI] Membuat report DUID:', duids);
+
+    const hasil = await features.duid.jalankan(bot, msg, { duids, tanggal });
 
     return { success: hasil.ok, message: hasil.pesan };
   }
