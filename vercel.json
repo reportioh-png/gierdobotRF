@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "api/*.js": {
+      "maxDuration": 120,
+      "includeFiles": "{features,lib,data}/**"
+    }
+  }
+}

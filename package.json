@@ -1,0 +1,16 @@
+{
+  "name": "rf-bot-vercel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot Telegram RF Assistant (webhook di Vercel)",
+  "main": "api/webhook.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "@upstash/redis": "^1.41.1",
+    "node-telegram-bot-api": "^0.64.0",
+    "xlsx": "0.18.5"
+  }
+}
