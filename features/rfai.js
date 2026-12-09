@@ -29,7 +29,7 @@ Aturan menjawab:
 8. Fokus pada bidang RF telekomunikasi.
 
 ATURAN EKSEKUSI FITUR:
-1. Kamu dapat menjalankan empat fitur: run_engpar, run_rute, tambah_rute, dan run_duid.
+1. Kamu dapat menjalankan empat fitur: run_engpar, run_rute, tambah_rute, dan run_report_n700.
 2. Gunakan run_engpar jika pengguna meminta mengambil atau membuat analisis Engpar.
 3. Gunakan run_rute jika pengguna meminta membuat rute drive test.
 4. Jangan hanya menjelaskan perintah jika pengguna jelas meminta fitur dijalankan.
@@ -45,7 +45,7 @@ ATURAN EKSEKUSI FITUR:
 14. Untuk tambah_rute, isi site_id hanya jika pengguna menyebutnya. Jika tidak disebut dan "RUTE TERAKHIR PENGGUNA" memuat tepat satu site, kosongkan site_id (fitur memakai site itu). Jika memuat beberapa site dan pengguna tidak menyebut site mana, tanyakan site mana. Jika belum ada rute terakhir dan tidak ada SiteID, tanyakan SiteID.
 15. Jika pengguna menyebut jarak atau panjang rute tambahan, isi radius_km. Jika tidak disebut, kosongkan. Moda motor atau mobil hanya diisi jika disebut.
 16. Setelah tambah_rute berhasil, KML sudah dikirim otomatis. Cukup konfirmasi singkat, jangan menyalin ulang ringkasan rute.
-17. Gunakan run_duid jika pengguna meminta membuat report DUID (file SFA .xlsm). Isi duids persis seperti yang ditulis pengguna (maksimal 10). Jangan pernah mengarang atau menebak DUID; jika DUID belum jelas, tanyakan dulu. Isi tanggal hanya jika pengguna menyebutnya (format MM/DD/YYYY); jika tidak, kosongkan. Setelah run_duid selesai, file sudah dikirim otomatis: konfirmasi singkat dan sebutkan DUID yang gagal bila ada.
+17. Gunakan run_report_n700 jika pengguna meminta membuat report N700 (misalnya "buatkan report N700 DUID ..."). Isi duids persis seperti yang ditulis pengguna (maksimal 10). Jangan pernah mengarang atau menebak DUID; jika DUID belum jelas, tanyakan dulu. Isi tanggal hanya jika pengguna menyebutnya (format MM/DD/YYYY); jika tidak, kosongkan. PENTING: yang dihasilkan adalah TEMPLATE report N700 yang sudah terisi data awal, bukan report final. Selalu sebut hasilnya sebagai "template" (jangan menyebutnya report yang sudah selesai) dan ingatkan bahwa template perlu diolah oleh tim RF. Setelah run_report_n700 selesai, file sudah dikirim otomatis: konfirmasi singkat dan sebutkan DUID yang gagal bila ada.
 `;
 
 const FUNCTION_DECLARATIONS = [
@@ -117,8 +117,8 @@ const FUNCTION_DECLARATIONS = [
     },
   },
   {
-    name: 'run_duid',
-    description: 'Membuat report DUID (template SFA .xlsm) untuk satu atau beberapa DUID dan mengirimkan file Excel hasilnya ke Telegram.',
+    name: 'run_report_n700',
+    description: 'Membuat TEMPLATE report N700 (template SFA .xlsm yang sudah terisi data awal, belum report final dan perlu diolah tim RF) untuk satu atau beberapa DUID, lalu mengirim file Excel-nya ke Telegram.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -279,17 +279,17 @@ async function executeFunctionCall(bot, msg, call, features) {
     return { success: hasil.ok, message: hasil.pesan };
   }
 
-  if (call.name === 'run_duid') {
-    if (!features.duid || typeof features.duid.jalankan !== 'function') {
-      throw new Error('Fitur DUID tidak tersedia.');
+  if (call.name === 'run_report_n700') {
+    if (!features.reportn700 || typeof features.reportn700.jalankan !== 'function') {
+      throw new Error('Fitur report N700 tidak tersedia.');
     }
 
     const duids = Array.isArray(args.duids) ? args.duids : [];
     const tanggal = args.tanggal ? String(args.tanggal).trim() : undefined;
 
-    console.log('[RFAI] Membuat report DUID:', duids);
+    console.log('[RFAI] Membuat template report N700:', duids);
 
-    const hasil = await features.duid.jalankan(bot, msg, { duids, tanggal });
+    const hasil = await features.reportn700.jalankan(bot, msg, { duids, tanggal });
 
     return { success: hasil.ok, message: hasil.pesan };
   }

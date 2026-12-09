@@ -1,5 +1,5 @@
-# Endpoint Python (Vercel) untuk membuat report DUID (template SFA .xlsm).
-# Dipanggil oleh features/duid.js (bot Node) lewat POST:
+# Endpoint Python (Vercel) untuk membuat template report N700 per DUID (template SFA .xlsm).
+# Dipanggil oleh features/reportn700.js (bot Node) lewat POST:
 #   header  x-duid-secret: <WEBHOOK_SECRET>
 #   body    {"chat_id": 123, "duids": ["..."], "tanggal": "MM/DD/YYYY" (opsional)}
 # File .xlsm yang jadi langsung dikirim ke Telegram dari sini (batas respon Vercel hanya 4,5 MB),
@@ -86,7 +86,8 @@ def proses(payload):
     outdir = tempfile.mkdtemp(prefix="duid_", dir="/tmp")
 
     def kirim(path, nama, duid, n_ndb):
-        kirim_dokumen(token, chat_id, path, nama, "%s | NDB %d baris | %s" % (duid, n_ndb, tanggal))
+        kirim_dokumen(token, chat_id, path, nama,
+                      "Template N700 (perlu diolah tim RF)\n%s | NDB %d baris | %s" % (duid, n_ndb, tanggal))
 
     try:
         hasil = core.generate(bersih, str(tanggal), outdir, kirim)
