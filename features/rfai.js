@@ -235,7 +235,6 @@ async function askRF(bot, msg, question, context = {}) {
       toolConfig: {
         functionCallingConfig: {
           mode: 'AUTO',
-          allowedFunctionNames: ['run_engpar', 'run_rute'],
         },
       },
     };
