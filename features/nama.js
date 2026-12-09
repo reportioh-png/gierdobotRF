@@ -1,9 +1,5 @@
 
-const {
-  getHistory,
-  saveHistory,
-  getNickname,
-} = require('../lib/chatMemory');
+const { getNickname, saveNickname } = require('../lib/chatMemory');
 
 module.exports = {
   command: 'nama',
