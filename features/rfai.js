@@ -1,6 +1,10 @@
 ﻿
 const { GoogleGenAI, Type } = require('@google/genai');
-const { getHistory, saveHistory } = require('../lib/chatMemory');
+const {
+  getHistory,
+  saveHistory,
+  getNickname,
+} = require('../lib/chatMemory');
 
 const SYSTEM_INSTRUCTION = `
 Kamu adalah RF Specialist Assistant yang ahli dalam jaringan telekomunikasi seluler.
@@ -231,6 +235,7 @@ const chatType = String(msg.chat.type || 'unknown');
   try {
     const ai = new GoogleGenAI({ apiKey });
     const history = await getHistory(chatId, userId);
+	const nickname = await getNickname(userId);
 
     const contents = [
       ...history,
@@ -244,12 +249,14 @@ const chatType = String(msg.chat.type || 'unknown');
       systemInstruction: `${SYSTEM_INSTRUCTION}
 
 IDENTITAS ANGGOTA YANG SEDANG BERBICARA:
-- Nama: ${displayName}
+- Nama Telegram: ${displayName}
+- Nama panggilan pilihan anggota: ${nickname || 'Belum ditentukan'}
 - Username: ${username ? '@' + username : 'Tidak tersedia'}
 - Jenis chat: ${chatType}
 
-Gunakan nama anggota secara wajar ketika diperlukan. Jangan menganggap percakapan anggota lain sebagai percakapan pengguna ini. Jangan mengungkap identitas anggota lain.`,
-      tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
+Jika nama panggilan pilihan anggota tersedia, gunakan nama panggilan itu untuk menyapa anggota tersebut. Jika belum tersedia, gunakan nama Telegram. Jangan menganggap percakapan anggota lain sebagai percakapan pengguna ini. Jangan mengungkap identitas anggota lain.`,
+
+	  tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
       toolConfig: {
         functionCallingConfig: {
           mode: 'AUTO',
