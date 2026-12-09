@@ -36,7 +36,7 @@ module.exports = async (req, res) => {
       url,
       secret_token: SECRET,
       allowed_updates: ['message'],
-      drop_pending_updates: true,
+      drop_pending_updates: false,
     });
     const me = await telegram('getMe');
     const info = await telegram('getWebhookInfo');
