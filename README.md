@@ -122,6 +122,28 @@ dan `data/lte_index.csv` (menimpa). Data LTE sekitar 600 ribu baris, jadi dipeca
 (total sekitar 8 MB) supaya muat di GitHub dan cepat dibaca bot; membaca file xlsx-nya di komputer bisa memakan beberapa menit.
 Vercel deploy ulang otomatis.
 
+## Rute tambahan arah azimuth (lewat AI)
+
+Kalau KML rute kurang di satu arah, minta lewat chat biasa ke bot (di grup: mention atau balas pesan bot), misalnya:
+
+- "rutenya kurang di arah azimuth 50 derajat, tolong tambahkan"
+- "tambah rute arah 120 dan 300 untuk 13BDG0001, sejauh 2 km, pakai motor"
+- "tambahkan arah barat daya"
+
+Gemini membaca permintaan itu lalu mengisi parameter fungsi `tambah_rute` (azimuth, site, jarak, moda). Bot kemudian
+membuat rute ke arah itu dengan aturan yang sama dengan sektor biasa (tujuan di dalam beam, menuju tetangga kalau ada,
+kalau tidak sample route sejauh radius, mengikuti jalan, kembali ke site), memasangnya ke **rute terakhir** Anda,
+dan mengirim ulang **KML lengkap** (`rute_<SiteID>_tambahan.kml`). Rute tambahan ada di folder "Rute tambahan" di dalam
+folder site, berwarna berbeda dan bernama `TAMBAHAN ... AzXX`.
+
+- Maksimal 4 azimuth per permintaan. Azimuth yang selisihnya <= 2 derajat dari tambahan yang sudah ada menggantikannya.
+- Site boleh tidak disebut kalau rute terakhir hanya berisi satu site. Kalau berisi beberapa site, AI akan bertanya.
+- Radius dan moda yang tidak disebut mengikuti rute terakhir. Site yang belum ada di rute terakhir dibuatkan rute standarnya dulu.
+- **Rute terakhir** disimpan di Upstash Redis per chat dan per anggota (kunci `rfbot:rute:...`, berlaku 7 hari,
+  `RUTE_SIMPAN_DETIK`). Disimpan setiap `/rute` selesai dan setiap rute tambahan dipasang. Tanpa Redis, rute tambahan tetap
+  bisa dibuat, tapi rute standar site dibuat ulang lebih dulu.
+- Tanpa AI bisa juga: `/tambah 13BDG0001 az50 az230 r2 motor` (site dan r2 opsional, `r2` = radius 2 km).
+
 ## Menambah perintah
 
 1. Salin `features/_template.js`, beri nama baru, misalnya `features/rute.js`.

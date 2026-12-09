@@ -5,6 +5,7 @@ const {
   saveHistory,
   getNickname,
 } = require('../lib/chatMemory');
+const { ringkasTerakhir } = require('../lib/ruteState');
 
 const SYSTEM_INSTRUCTION = `
 Kamu adalah RF Specialist Assistant yang ahli dalam jaringan telekomunikasi seluler.
@@ -27,7 +28,7 @@ Aturan menjawab:
 8. Fokus pada bidang RF telekomunikasi.
 
 ATURAN EKSEKUSI FITUR:
-1. Kamu dapat menjalankan dua fitur: run_engpar dan run_rute.
+1. Kamu dapat menjalankan tiga fitur: run_engpar, run_rute, dan tambah_rute.
 2. Gunakan run_engpar jika pengguna meminta mengambil atau membuat analisis Engpar.
 3. Gunakan run_rute jika pengguna meminta membuat rute drive test.
 4. Jangan hanya menjelaskan perintah jika pengguna jelas meminta fitur dijalankan.
@@ -37,7 +38,12 @@ ATURAN EKSEKUSI FITUR:
 8. Jangan mengarang radius atau moda kendaraan.
 9. Jika radius atau moda tidak disebutkan, gunakan pengaturan default fitur.
 10. Jangan mengklaim file sudah dibuat sebelum fungsi selesai dijalankan.
-11. Jangan menjalankan fitur selain dua fungsi yang disediakan.
+11. Jangan menjalankan fitur selain tiga fungsi yang disediakan.
+12. Gunakan tambah_rute jika pengguna meminta menambahkan rute ke arah azimuth tertentu pada rute yang sudah dibuat, misalnya "rutenya kurang di arah 50 derajat, tambahkan" atau "tambah rute azimuth 120 dan 300 untuk site tadi". Fungsi ini memasang rute tambahan ke rute terakhir lalu mengirim ulang KML lengkapnya.
+13. Untuk tambah_rute, azimuth adalah sudut kompas dalam derajat (0 = utara, 90 = timur, 180 = selatan, 270 = barat). Isi azimuths hanya dengan angka yang disebut pengguna. Arah mata angin boleh dikonversi: utara 0, timur laut 45, timur 90, tenggara 135, selatan 180, barat daya 225, barat 270, barat laut 315. Jika arah tidak jelas, tanyakan dulu. Jangan menebak azimuth.
+14. Untuk tambah_rute, isi site_id hanya jika pengguna menyebutnya. Jika tidak disebut dan "RUTE TERAKHIR PENGGUNA" memuat tepat satu site, kosongkan site_id (fitur memakai site itu). Jika memuat beberapa site dan pengguna tidak menyebut site mana, tanyakan site mana. Jika belum ada rute terakhir dan tidak ada SiteID, tanyakan SiteID.
+15. Jika pengguna menyebut jarak atau panjang rute tambahan, isi radius_km. Jika tidak disebut, kosongkan. Moda motor atau mobil hanya diisi jika disebut.
+16. Setelah tambah_rute berhasil, KML sudah dikirim otomatis. Cukup konfirmasi singkat, jangan menyalin ulang ringkasan rute.
 `;
 
 const FUNCTION_DECLARATIONS = [
@@ -78,6 +84,34 @@ const FUNCTION_DECLARATIONS = [
         },
       },
       required: ['site_ids'],
+    },
+  },
+  {
+    name: 'tambah_rute',
+    description: 'Menambahkan rute drive test ke arah azimuth tertentu pada rute terakhir pengguna (mis. arah yang belum tercakup), lalu mengirim ulang KML lengkap berisi rute lama dan rute tambahan.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        azimuths: {
+          type: Type.ARRAY,
+          description: 'Daftar azimuth dalam derajat (0-360, 0 = utara) yang disebut pengguna. Maksimal 4.',
+          items: { type: Type.NUMBER },
+        },
+        site_id: {
+          type: Type.STRING,
+          description: 'SiteID tempat rute ditambahkan. Opsional: kosongkan jika pengguna tidak menyebut dan rute terakhir hanya berisi satu site.',
+        },
+        radius_km: {
+          type: Type.NUMBER,
+          description: 'Jarak/radius sample route ke arah itu dalam kilometer. Opsional. Jika tidak disebutkan, memakai radius rute terakhir.',
+        },
+        mode: {
+          type: Type.STRING,
+          description: 'Moda kendaraan: motor atau mobil. Opsional.',
+          enum: ['motor', 'mobil'],
+        },
+      },
+      required: ['azimuths'],
     },
   },
 ];
@@ -200,6 +234,30 @@ async function executeFunctionCall(bot, msg, call, features) {
     };
   }
 
+  if (call.name === 'tambah_rute') {
+    if (!features.tambah || typeof features.tambah.jalankan !== 'function') {
+      throw new Error('Fitur tambah rute tidak tersedia.');
+    }
+
+    const azimuths = Array.isArray(args.azimuths) ? args.azimuths : [];
+    const siteId = args.site_id ? String(args.site_id).trim().toUpperCase() : undefined;
+
+    if (siteId && !/^[A-Z0-9_.-]+$/.test(siteId)) {
+      throw new Error('Format SiteID tidak valid.');
+    }
+
+    console.log('[RFAI] Menambah rute:', siteId || '(rute terakhir)', azimuths);
+
+    const hasil = await features.tambah.jalankan(bot, msg, {
+      siteId,
+      azimuths,
+      radiusKm: args.radius_km,
+      moda: args.mode,
+    });
+
+    return { success: hasil.ok, message: hasil.pesan };
+  }
+
   throw new Error('Fungsi tidak diizinkan.');
 }
 
@@ -236,6 +294,7 @@ const chatType = String(msg.chat.type || 'unknown');
     const ai = new GoogleGenAI({ apiKey });
     const history = await getHistory(chatId, userId);
 	const nickname = await getNickname(userId);
+    const ruteTerakhir = await ringkasTerakhir(chatId, userId);
 
     const contents = [
       ...history,
@@ -253,6 +312,8 @@ IDENTITAS ANGGOTA YANG SEDANG BERBICARA:
 - Nama panggilan pilihan anggota: ${nickname || 'Belum ditentukan'}
 - Username: ${username ? '@' + username : 'Tidak tersedia'}
 - Jenis chat: ${chatType}
+
+RUTE TERAKHIR PENGGUNA (untuk fungsi tambah_rute): ${ruteTerakhir || 'Belum ada rute terakhir'}
 
 Jika nama panggilan pilihan anggota tersedia, gunakan nama panggilan itu untuk menyapa anggota tersebut. Jika belum tersedia, gunakan nama Telegram. Jangan menganggap percakapan anggota lain sebagai percakapan pengguna ini. Jangan mengungkap identitas anggota lain.`,
 

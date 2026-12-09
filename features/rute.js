@@ -8,6 +8,7 @@ const { ruteSite, ringkasSite } = require('../lib/route');
 const { buatKml } = require('../lib/output');
 const { ruteRing, ringkasRing } = require('../lib/ring');
 const jalan = require('../lib/jalan');
+const { simpanRute } = require('../lib/ruteState');
 
 const KATA_MODA = ['motor', 'mobil'];
 
@@ -147,6 +148,8 @@ module.exports = {
         ? aman(hasil[0].site.id)
         : hasil.length <= 3 ? hasil.map((h) => aman(h.site.id)).join('_') : `${aman(hasil[0].site.id)}_dan_${hasil.length - 1}_site`;
       await bot.sendDocument(chatId, Buffer.from(buatKml(hasil), 'utf8'), { caption: `${hasil.length} site, sample ${maksKm} km` }, { filename: `rute_${nama}.kml`, contentType: 'application/vnd.google-earth.kml+xml' });
+      // simpan sebagai "rute terakhir" agar bisa ditambah rute arah tertentu (lewat AI atau /tambah)
+      if (msg.from) await simpanRute(chatId, msg.from.id, { hasil, maksKm, moda });
 
     });
   },
