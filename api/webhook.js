@@ -1,5 +1,7 @@
 
 // Pintu masuk dari Telegram. Telegram mengirim setiap pesan ke sini (POST).
+// Menghilangkan DeprecationWarning content-type (file sudah dikirim dengan contentType eksplisit)
+process.env.NTBA_FIX_350 = process.env.NTBA_FIX_350 || '1';
 const TelegramBot = require('node-telegram-bot-api');
 const { handleUpdate } = require('../features');
 
