@@ -205,6 +205,17 @@ async function askRF(bot, msg, question, context = {}) {
   const apiKey = process.env.GEMINI_API_KEY;
   const features = context.features || {};
 
+const firstName = String(msg.from.first_name || '').trim();
+const lastName = String(msg.from.last_name || '').trim();
+const username = String(msg.from.username || '').trim();
+
+const displayName =
+  [firstName, lastName].filter(Boolean).join(' ') ||
+  username ||
+  'Anggota Telegram';
+
+const chatType = String(msg.chat.type || 'unknown');
+
   if (!apiKey) {
     await bot.sendMessage(chatId, 'GEMINI_API_KEY belum tersedia di Vercel.');
     return;
@@ -230,7 +241,14 @@ async function askRF(bot, msg, question, context = {}) {
     ];
 
     const config = {
-      systemInstruction: SYSTEM_INSTRUCTION,
+      systemInstruction: `${SYSTEM_INSTRUCTION}
+
+IDENTITAS ANGGOTA YANG SEDANG BERBICARA:
+- Nama: ${displayName}
+- Username: ${username ? '@' + username : 'Tidak tersedia'}
+- Jenis chat: ${chatType}
+
+Gunakan nama anggota secara wajar ketika diperlukan. Jangan menganggap percakapan anggota lain sebagai percakapan pengguna ini. Jangan mengungkap identitas anggota lain.`,
       tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
       toolConfig: {
         functionCallingConfig: {
