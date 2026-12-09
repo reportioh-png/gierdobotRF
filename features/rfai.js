@@ -1,8 +1,9 @@
-﻿
+
 const { GoogleGenAI, Type } = require('@google/genai');
 const {
   getHistory,
   saveHistory,
+  clearHistory,
   getNickname,
 } = require('../lib/chatMemory');
 const { ringkasTerakhir } = require('../lib/ruteState');
@@ -261,6 +262,26 @@ async function executeFunctionCall(bot, msg, call, features) {
   throw new Error('Fungsi tidak diizinkan.');
 }
 
+// ===== PESAN ERROR KUSTOM (ubah teks di sini sesuai selera) =====
+const PESAN_ERROR = {
+  sibuk:   'Server AI sedang sibuk. Coba kirim ulang pesanmu dalam beberapa detik ya.',
+  limit:   'Kuota AI sedang penuh. Tunggu sebentar lalu coba lagi.',
+  riwayat: 'Percakapan sebelumnya sempat bermasalah dan sudah saya reset. Silakan kirim ulang pesanmu.',
+  fitur:   'Fitur yang diminta gagal dijalankan. Periksa SiteID/parameternya lalu coba lagi.',
+  umum:    'Maaf, terjadi kendala. Silakan coba lagi.',
+};
+
+function pilihPesanError(error) {
+  const status = error?.status || error?.error?.code;
+  const teks = String(error?.message || '');
+
+  if (status === 503) return PESAN_ERROR.sibuk;
+  if (status === 429) return PESAN_ERROR.limit;
+  if (status === 400 && /function (response|call) turn/i.test(teks)) return PESAN_ERROR.riwayat;
+  if (/Batas pemanggilan fungsi/i.test(teks)) return PESAN_ERROR.fitur;
+  return PESAN_ERROR.umum;
+}
+
 async function askRF(bot, msg, question, context = {}) {
   const chatId = msg.chat.id;
   const userId = String(msg.from.id);
@@ -399,10 +420,13 @@ Jika nama panggilan pilihan anggota tersedia, gunakan nama panggilan itu untuk m
   } catch (error) {
     console.error('[RFAI] Terjadi kesalahan:', error.message || 'Unknown error');
 
-    await bot.sendMessage(
-      chatId,
-      'Maaf, terjadi kesalahan saat menghubungi Gemini atau menjalankan fitur. Silakan coba lagi.'
-    );
+    // Jika riwayat bermasalah, hapus supaya pesan berikutnya bersih
+    const status = error?.status || error?.error?.code;
+    if (status === 400 && /function (response|call) turn/i.test(String(error?.message || ''))) {
+      try { await clearHistory(chatId, userId); } catch (_) {}
+    }
+
+    await bot.sendMessage(chatId, pilihPesanError(error));
   }
 }
 
