@@ -1,7 +1,7 @@
-# Endpoint Python (Vercel) untuk membuat template report N700 per DUID (template SFA .xlsm).
-# Dipanggil oleh features/reportn700.js (bot Node) lewat POST:
+# Endpoint Python (Vercel) untuk membuat template report per DUID (template SFA .xlsm)
+# jenis N700 / N2600 / L700. Dipanggil oleh lib/reportTemplate.js (bot Node) lewat POST:
 #   header  x-duid-secret: <WEBHOOK_SECRET>
-#   body    {"chat_id": 123, "duids": ["..."], "tanggal": "MM/DD/YYYY" (opsional)}
+#   body    {"chat_id": 123, "jenis": "N700", "duids": ["..."], "tanggal": "MM/DD/YYYY" (opsional)}
 # File .xlsm yang jadi langsung dikirim ke Telegram dari sini (batas respon Vercel hanya 4,5 MB),
 # lalu endpoint mengembalikan ringkasan JSON.
 import hmac
@@ -79,6 +79,11 @@ def proses(payload):
     if len(bersih) > MAKS_DUID:
         return 400, {"ok": False, "pesan": "Maksimal %d DUID per permintaan." % MAKS_DUID}
 
+    jenis = str(payload.get("jenis") or "N700").strip().upper()
+    if jenis not in core.PROFILES:
+        return 400, {"ok": False, "pesan": "Jenis tidak dikenal: %s (pilih: %s)"
+                     % (jenis[:20], ", ".join(core.PROFILE_ORDER))}
+
     tanggal = payload.get("tanggal") or core.wib_today()
     if not POLA_TANGGAL.match(str(tanggal)):
         return 400, {"ok": False, "pesan": "Format tanggal harus MM/DD/YYYY."}
@@ -87,15 +92,16 @@ def proses(payload):
 
     def kirim(path, nama, duid, n_ndb):
         kirim_dokumen(token, chat_id, path, nama,
-                      "Template N700 (perlu diolah tim RF)\n%s | NDB %d baris | %s" % (duid, n_ndb, tanggal))
+                      "Template %s (perlu diolah tim RF)\n%s | NDB %d baris | %s" % (jenis, duid, n_ndb, tanggal))
 
     try:
-        hasil = core.generate(bersih, str(tanggal), outdir, kirim)
+        hasil = core.generate(jenis, bersih, str(tanggal), outdir, kirim)
     except Exception as e:  # noqa
         return 500, {"ok": False, "pesan": str(e)}
 
     return 200, {
         "ok": True,
+        "jenis": jenis,
         "berhasil": hasil["ok"],
         "gagal": [{"duid": d, "alasan": a} for d, a in hasil["gagal"]],
         "peringatan": hasil["peringatan"],

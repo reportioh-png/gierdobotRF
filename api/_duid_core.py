@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DUID Report Generator - INTI (versi serverless untuk Vercel)
-==========================================================
+DUID Report Generator
+=====================
 Membuat file report (template SFA .xlsm) per DUID, diisi dari:
   - WX  (.xlsx)  -> sheet "Site Rollout Plan"
   - NDB (.xlsb / .xlsx / .csv)
 
+Mendukung 3 jenis template, dipilih lewat dropdown "Jenis template" (atau --jenis di CLI):
+  - N700   : sheet "5G"      | sheet NDB: baris EARFCN_DL (kolom I) = 157600 di atas
+  - N2600  : sheet "5G"      | sheet NDB: baris EARFCN_DL (kolom I) = 532002 di atas
+  - L700   : sheet "4G L700" | sheet NDB: baris EARFCN_DL (kolom I) = 9510 di atas, lalu
+             untuk tiap SectorID 1,2,3,71,72,73 diambil baris TERBAWAH saja (jika ganda)
+Penamaan DUID boleh sama (mis. N700 dan L700 sama-sama ..._NR70_EXP), karena jenis
+template ditentukan dari dropdown, bukan dari DUID. Satu kali jalan = satu jenis template.
+
 Aturan pengisian (sesuai spesifikasi):
-  5G!D4  <- WX kolom E (baris dengan DU ID (kolom B) = DUID)
-  5G!D6  <- WX kolom F
-  5G!D8  <- tanggal pembuatan  + " / 06.00 - 24.00"   (format MM/DD/YYYY)
-  5G!D10 <- "<Sitename WX kolom C>/<SiteID>/<DUID>"   (SiteID = 9 karakter pertama DUID)
+  (sheet "5G" untuk N700/N2600, sheet "4G L700" untuk L700 -> sel yang diisi sama)
+  D4  <- WX kolom E (baris dengan DU ID (kolom B) = DUID)
+  D6  <- WX kolom F
+  D8  <- tanggal pembuatan  + " / 06.00 - 24.00"   (format MM/DD/YYYY)
+  D10 <- "<Sitename WX kolom C>/<SiteID>/<DUID>"   (SiteID = 9 karakter pertama DUID)
   NDB    <- baris NDB dengan kolom A = SiteID, kolom NDB
             A,C,D,E,G,H,I,BZ,DB,DE,EB,EC,EF,EG -> kolom template A..N
 
@@ -29,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 import zipfile
 from xml.sax.saxutils import escape
 
@@ -38,24 +48,40 @@ from xml.sax.saxutils import escape
 WX_SHEET = "Site Rollout Plan"
 WX_FIRST_DATA_ROW = 4          # baris data pertama di WX
 WX_COL_DUID = "B"
-WX_COL_PROJECT = "E"           # -> 5G!D4
-WX_COL_PO = "F"                # -> 5G!D6
-WX_COL_SITENAME = "C"          # -> bagian "Sitename" di 5G!D10
+WX_COL_PROJECT = "E"           # -> D4
+WX_COL_PO = "F"                # -> D6
+WX_COL_SITENAME = "C"          # -> bagian "Sitename" di D10
 TIME_SUFFIX = " / 06.00 - 24.00"
 DATE_FORMAT = "%m/%d/%Y"
 
-TEMPLATE_SHEET_5G = "5G"
 TEMPLATE_SHEET_NDB = "NDB"
 # (kolom NDB sumber) -> (kolom template sheet NDB), urut
 NDB_MAP = [("A", "A"), ("C", "B"), ("D", "C"), ("E", "D"), ("G", "E"),
            ("H", "F"), ("I", "G"), ("BZ", "H"), ("DB", "I"), ("DE", "J"),
            ("EB", "K"), ("EC", "L"), ("EF", "M"), ("EG", "N")]
-# Finishing sheet NDB: baris dengan nilai ini di kolom template I (EARFCN_DL)
-# ditaruh paling atas (urutan lain tetap).
+# Profil per jenis template (isi dropdown). Tambah jenis baru cukup di sini.
+#   sheet           : nama sheet yang berisi sel D4/D6/D8/D10
+#   priority_value  : baris dengan nilai ini di kolom template I (EARFCN_DL) ditaruh
+#                     paling atas sheet NDB
+#   last_per_sector : True -> setelah baris prioritas, untuk tiap SectorID di SECTOR_ORDER
+#                     hanya diambil baris TERBAWAH (jika ada yang ganda), diurut sesuai
+#                     SECTOR_ORDER. Baris ganda lainnya tetap ada di bagian "sisanya".
+#   drop_other_dups : True -> baris SectorID ganda yang bukan terbawah DIHAPUS
+#                     (default False = tetap ditampilkan di bagian sisanya)
+#   tag             : dipakai untuk nama file output (<SiteID>_RAN_HRDWRUPGR_SFA_<tag>_HWI.xlsm)
+#   duid_mid        : bagian tengah DUID yang diharapkan (None = bebas); hanya untuk peringatan
+PROFILES = {
+    "N700":  dict(sheet="5G",      priority_value=157600, last_per_sector=False,
+                  drop_other_dups=False, tag="NR70", duid_mid="NR70"),
+    "N2600": dict(sheet="5G",      priority_value=532002, last_per_sector=False,
+                  drop_other_dups=False, tag="5G26", duid_mid="5G26"),
+    "L700":  dict(sheet="4G L700", priority_value=9510,   last_per_sector=True,
+                  drop_other_dups=False, tag="L700", duid_mid=None),
+}
+PROFILE_ORDER = ["N700", "N2600", "L700"]   # urutan di dropdown
 PRIORITY_COL_INDEX = 8            # kolom I = indeks ke-8 (0-based) dari A..N
-PRIORITY_VALUE = 157600
 SECTOR_COL_INDEX = 13             # kolom N (SectorID)
-SECTOR_ORDER = [1, 2, 3, 71, 72, 73]   # menyusul setelah baris 157600
+SECTOR_ORDER = [1, 2, 3, 71, 72, 73]   # menyusul setelah baris prioritas
 NDB_FIRST_DATA_ROW_TEMPLATE = 2   # baris data pertama di sheet NDB template
 
 # ----------------------------------------------------------------------------
@@ -70,6 +96,12 @@ def col2idx(col):
 
 def site_id(duid):
     return duid[:9]
+
+
+def tech_of(duid):
+    """Bagian tengah DUID: 13DPK0211_NR70_EXP -> NR70 ; 27PAL0069_5G26_EXP -> 5G26."""
+    parts = duid.split("_")
+    return parts[1].strip().upper() if len(parts) > 1 else None
 
 
 # ----------------------------------------------------------------------------
@@ -128,7 +160,12 @@ def _set_cell(xml, ref, value):
 
 def _split_cells(row_xml):
     """-> (open_tag, [(col_letters, style, full_xml)], close)"""
+    m0 = re.match(r'(<row\b[^>]*?)\s*/>$', row_xml, re.S)
+    if m0:                                   # baris kosong self-closing: <row r="3" .../>
+        return m0.group(1) + ">", [], "</row>"
     m = re.match(r'(<row\b[^>]*>)(.*)(</row>)$', row_xml, re.S)
+    if not m:
+        raise RuntimeError(f"struktur baris tidak dikenali di sheet NDB: {row_xml[:80]!r}")
     open_tag, inner, close = m.group(1), m.group(2), m.group(3)
     cells = []
     for cm in re.finditer(r'<c r="([A-Z]+)\d+"([^>]*?)(?:/>|>.*?</c>)', inner, re.S):
@@ -149,13 +186,16 @@ def rebuild_ndb_sheet(xml, rows):
     existing = {int(m.group(1)): m.group(0) for m in row_re.finditer(body)}
     last_tpl = max(existing)
 
-    # style baris data & baris penutup dari template
-    data_tpl_row = existing.get(first + 1) or existing[first]
-    _, dcells, _ = _split_cells(data_tpl_row)
-    data_style = {c: s for c, s, _ in dcells}
-    closing_tpl = existing[last_tpl]
-    _, ccells, _ = _split_cells(closing_tpl)
-    closing_style = {c: s for c, s, _ in ccells}
+    # style baris data & baris penutup dari template (baris kosong dilewati)
+    def row_styles(cands):
+        for r in cands:
+            if r in existing:
+                _, cells, _ = _split_cells(existing[r])
+                if cells:
+                    return {c: s for c, s, _ in cells}
+        return {}
+    data_style = row_styles([first + 1, first] + list(range(first + 2, last_tpl)))
+    closing_style = row_styles([last_tpl]) or data_style
 
     last_data = first + n - 1
     need_last = max(last_tpl, last_data + 1)   # sisakan 1 baris penutup
@@ -241,32 +281,77 @@ def _sheet_paths(zf):
 _STORE_EXT = (".jpg", ".jpeg", ".png", ".gif", ".bin", ".emf", ".wmf")
 
 
-def prioritize_rows(rows):
-    """Urutan sheet NDB:
-       1) baris EARFCN_DL (kolom I) = 157600
+def _is_priority(r, priority_value):
+    e = norm(r[PRIORITY_COL_INDEX])
+    return isinstance(e, (int, float)) and e == priority_value
+
+
+def _sector(r):
+    sec = norm(r[SECTOR_COL_INDEX])
+    return sec if isinstance(sec, (int, float)) else None
+
+
+def prioritize_rows(rows, prof):
+    """Urutan sheet NDB.
+    Mode biasa (N700, N2600), sort stabil:
+       1) baris EARFCN_DL (kolom I) = priority_value
        2) baris SectorID (kolom N) = 1,2,3,71,72,73 berurutan
-       3) sisanya, urutan asli dipertahankan (sort stabil)."""
-    def key(r):
-        e = norm(r[PRIORITY_COL_INDEX])
-        if isinstance(e, (int, float)) and e == PRIORITY_VALUE:
-            return (0, 0)
-        sec = norm(r[SECTOR_COL_INDEX])
-        if isinstance(sec, (int, float)) and sec in SECTOR_ORDER:
-            return (1, SECTOR_ORDER.index(sec))
-        return (2, 0)
-    return sorted(rows, key=key)
+       3) sisanya, urutan asli dipertahankan.
+    Mode last_per_sector (L700):
+       1) baris EARFCN_DL (kolom I) = priority_value (urutan asli)
+       2) untuk tiap SectorID di SECTOR_ORDER: ambil baris TERBAWAH saja
+          (dari baris non-prioritas), berurutan sesuai SECTOR_ORDER
+       3) sisanya, urutan asli dipertahankan."""
+    pv = prof["priority_value"]
+    if not prof["last_per_sector"]:
+        def key(r):
+            if _is_priority(r, pv):
+                return (0, 0)
+            sec = _sector(r)
+            if sec is not None and sec in SECTOR_ORDER:
+                return (1, SECTOR_ORDER.index(sec))
+            return (2, 0)
+        return sorted(rows, key=key)
+    top = [r for r in rows if _is_priority(r, pv)]
+    rest = [r for r in rows if not _is_priority(r, pv)]
+    picked = []
+    for sec in SECTOR_ORDER:
+        last = None
+        for i, r in enumerate(rest):
+            if _sector(r) == sec:
+                last = i
+        if last is not None:
+            picked.append(last)
+    chosen = set(picked)
+    if prof["drop_other_dups"]:
+        sec_set = set(SECTOR_ORDER)
+        tail = [r for i, r in enumerate(rest)
+                if i not in chosen and _sector(r) not in sec_set]
+    else:
+        tail = [r for i, r in enumerate(rest) if i not in chosen]
+    return top + [rest[i] for i in picked] + tail
 
 
-def build_report(template_path, out_path, duid, wx_row, ndb_rows, date_str):
+def _find_sheet(paths, wanted):
+    """Cari nama sheet tanpa peduli huruf besar/kecil & spasi berlebih."""
+    k = re.sub(r"\s+", " ", wanted).strip().lower()
+    for nm in paths:
+        if re.sub(r"\s+", " ", nm).strip().lower() == k:
+            return nm
+    raise RuntimeError(f"sheet '{wanted}' tidak ada di template (sheet yang ada: {', '.join(paths)})")
+
+
+def build_report(template_path, out_path, duid, wx_row, ndb_rows, date_str, prof):
     sid = site_id(duid)
-    ndb_rows = prioritize_rows(ndb_rows)
+    ndb_rows = prioritize_rows(ndb_rows, prof)
     with zipfile.ZipFile(template_path) as zin:
         paths = _sheet_paths(zin)
-        p5g, pndb = paths[TEMPLATE_SHEET_5G], paths[TEMPLATE_SHEET_NDB]
+        p5g = paths[_find_sheet(paths, prof["sheet"])]
+        pndb = paths[_find_sheet(paths, TEMPLATE_SHEET_NDB)]
         edit = {p5g, pndb, "xl/workbook.xml", "[Content_Types].xml",
                 "xl/_rels/workbook.xml.rels"}
         small = {n: zin.read(n) for n in edit}
-        # --- 5G sheet
+        # --- sheet utama (5G / 4G L700)
         x = small[p5g].decode("utf-8")
         sitename = "" if wx_row.get("name") is None else str(wx_row["name"]).strip()
         x = _set_cell(x, "D4", wx_row.get("project"))
@@ -307,12 +392,17 @@ def parse_duids(text):
     return out
 
 
-def output_name(duid):
-    parts = duid.split("_")
-    tech = parts[1] if len(parts) > 1 else None
-    if tech:
-        return f"{site_id(duid)}_RAN_HRDWRUPGR_SFA_{tech}_HWI.xlsm"
-    return f"{duid}.xlsm"
+def output_name(duid, prof):
+    return f"{site_id(duid)}_RAN_HRDWRUPGR_SFA_{prof['tag']}_HWI.xlsm"
+
+
+def mismatched_duids(jenis, duids):
+    """DUID yang bagian tengahnya tidak cocok dengan jenis template yang dipilih
+    (hanya dicek bila profil punya duid_mid, mis. N700 -> NR70, N2600 -> 5G26)."""
+    mid = PROFILES[jenis]["duid_mid"]
+    if not mid:
+        return []
+    return [d for d in duids if tech_of(d) != mid]
 
 
 
@@ -324,12 +414,22 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data", "duid")
-TEMPLATE_PATH = os.path.join(DATA_DIR, "template.xlsm")
 WX_PATH = os.path.join(DATA_DIR, "wx.csv.gz")
 NDB_DIR = os.path.join(DATA_DIR, "ndb")
 N_SHARD = 32          # JANGAN diubah tanpa menyiapkan ulang data (tools/siapkan_data_duid.py)
 NDB_COLS = len(NDB_MAP)
 NDB_SRC_IDX = [col2idx(s) - 1 for s, _ in NDB_MAP]   # indeks 0-based kolom NDB sumber
+
+
+def template_path(jenis):
+    """data/duid/template_<jenis>.xlsm  (mis. template_n700.xlsm).
+    Khusus N700 masih diterima nama lama template.xlsm bila file baru belum ada."""
+    p = os.path.join(DATA_DIR, "template_%s.xlsm" % jenis.lower())
+    if not os.path.exists(p) and jenis == "N700":
+        lama = os.path.join(DATA_DIR, "template.xlsm")
+        if os.path.exists(lama):
+            return lama
+    return p
 
 
 def shard_of(site):
@@ -378,19 +478,35 @@ def wib_today():
     return (dt.datetime.utcnow() + dt.timedelta(hours=7)).strftime(DATE_FORMAT)
 
 
-def generate(duids, date_str, outdir, on_file, log=print):
-    """Buat report tiap DUID. on_file(path, nama_file, duid, jumlah_baris_ndb) dipanggil
-    setelah tiap file jadi (mis. untuk dikirim ke Telegram) dan file lalu dihapus.
+def generate(jenis, duids, date_str, outdir, on_file, log=print):
+    """Buat template report jenis N700 / N2600 / L700 untuk tiap DUID.
+    on_file(path, nama_file, duid, jumlah_baris_ndb) dipanggil setelah tiap file jadi
+    (mis. untuk dikirim ke Telegram), lalu file dihapus.
     Return dict: ok [duid], gagal [(duid, alasan)], peringatan [teks]."""
-    if not os.path.exists(TEMPLATE_PATH):
-        raise RuntimeError("Template belum ada di data/duid/template.xlsm")
+    if jenis not in PROFILES:
+        raise RuntimeError("Jenis template tidak dikenal: %s (pilih: %s)" % (jenis, ", ".join(PROFILE_ORDER)))
+    prof = PROFILES[jenis]
+    tpl = template_path(jenis)
+    if not os.path.exists(tpl):
+        raise RuntimeError("Template %s belum ada di data/duid/%s" % (jenis, os.path.basename(tpl)))
     if not os.path.exists(WX_PATH):
         raise RuntimeError("Data WX belum ada di data/duid/wx.csv.gz")
+    # cek sheet template sebelum proses berat dimulai
+    with zipfile.ZipFile(tpl) as z:
+        paths = _sheet_paths(z)
+    _find_sheet(paths, prof["sheet"])
+    _find_sheet(paths, TEMPLATE_SHEET_NDB)
+
     os.makedirs(outdir, exist_ok=True)
+    hasil = dict(ok=[], gagal=[], peringatan=[])
+    for d in mismatched_duids(jenis, duids):
+        hasil["peringatan"].append(
+            "%s: bagian tengah DUID '%s' tidak sesuai jenis %s (biasanya %s), pastikan jenis report sudah benar"
+            % (d, tech_of(d), jenis, prof["duid_mid"]))
+
     wxd = load_wx_slim(duids)
     sites = sorted({site_id(d) for d in duids})
     ndbd = load_ndb_slim(sites)
-    hasil = dict(ok=[], gagal=[], peringatan=[])
     for duid in duids:
         out = None
         try:
@@ -400,14 +516,18 @@ def generate(duids, date_str, outdir, on_file, log=print):
             if not rows:
                 hasil["peringatan"].append(
                     "%s: SiteID %s tidak ada di NDB, sheet NDB dikosongkan" % (duid, site_id(duid)))
-            nama = output_name(duid)
+            nama = output_name(duid, prof)
             out = os.path.join(outdir, nama)
-            build_report(TEMPLATE_PATH, out, duid, wxd[duid], rows, date_str)
+            build_report(tpl, out, duid, wxd[duid], rows, date_str, prof)
             on_file(out, nama, duid, len(rows))
             hasil["ok"].append(duid)
         except Exception as e:  # noqa
-            log("GAGAL %s: %s" % (duid, e))
-            hasil["gagal"].append((duid, str(e)))
+            msg = str(e)
+            if not isinstance(e, RuntimeError):
+                tb = traceback.extract_tb(e.__traceback__)[-1]
+                msg += "  [%s di %s(), baris %s]" % (type(e).__name__, tb.name, tb.lineno)
+            log("GAGAL %s: %s" % (duid, msg))
+            hasil["gagal"].append((duid, msg))
         finally:
             if out and os.path.exists(out):
                 try:

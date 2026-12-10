@@ -7,14 +7,17 @@ Mengubah NDB (.xlsb/.xlsx/.csv, ~50 MB) dan WX (.xlsx) menjadi file kecil di dat
   data/duid/wx.csv.gz           (DUID, project, po, sitename)
   data/duid/ndb/00..31.csv.gz   (14 kolom NDB yang dipakai, dipecah 32 bagian per SiteID)
   data/duid/meta.json           (waktu & jumlah baris)
-Template (.xlsm) cukup disalin manual ke data/duid/template.xlsm.
+Template (.xlsm) tiap jenis disalin ke:
+  data/duid/template_n700.xlsm | template_n2600.xlsm | template_l700.xlsm
+(boleh lewat opsi --template-n700 / --template-n2600 / --template-l700, atau disalin/diunggah manual)
 
 Persyaratan: letakkan SATU folder dengan skrip ini ATAU di folder induknya:
-  duid_report_generator.py  (program lama Anda)  + fast_xlsb.py bila NDB-nya .xlsb
+  duid_report_generator_multi.py (atau duid_report_generator.py, program Anda) + fast_xlsb.py bila NDB-nya .xlsb
   (pembaca NDB/WX dipakai ulang dari program lama, jadi hasilnya identik)
 
 Contoh:
-  python tools/siapkan_data_duid.py --ndb "D:/data/NDB.xlsb" --wx "D:/data/WX.xlsx" --template "D:/data/SFA_template.xlsm"
+  python tools/siapkan_data_duid.py --ndb "D:/data/NDB.xlsb" --wx "D:/data/WX.xlsx" ^
+      --template-n700 "D:/t/N700.xlsm" --template-n2600 "D:/t/N2600.xlsm" --template-l700 "D:/t/L700.xlsm"
 Lalu commit isi folder data/duid ke GitHub.
 """
 import argparse
@@ -33,10 +36,13 @@ for p in (AQUI, REPO, os.path.join(REPO, "api"), os.getcwd()):
         sys.path.insert(0, p)
 
 try:
-    import duid_report_generator as dg      # program lama (pembaca NDB/WX)
+    import duid_report_generator_multi as dg   # program Anda (pembaca NDB/WX)
 except ImportError:
-    sys.exit("duid_report_generator.py tidak ditemukan. Salin ke folder tools/ (atau folder repo), "
-             "bersama fast_xlsb.py bila NDB berformat .xlsb.")
+    try:
+        import duid_report_generator as dg
+    except ImportError:
+        sys.exit("duid_report_generator_multi.py tidak ditemukan. Salin ke folder tools/ (atau folder repo), "
+                 "bersama fast_xlsb.py bila NDB berformat .xlsb.")
 import _duid_core as core                    # inti serverless (fungsi shard harus sama)
 
 
@@ -44,7 +50,10 @@ def main():
     ap = argparse.ArgumentParser(description="Siapkan data DUID untuk bot Telegram")
     ap.add_argument("--ndb", required=True)
     ap.add_argument("--wx", required=True)
-    ap.add_argument("--template", help="template .xlsm (opsional; disalin ke data/duid/template.xlsm)")
+    ap.add_argument("--template-n700", help="template N700 (.xlsm) -> data/duid/template_n700.xlsm")
+    ap.add_argument("--template-n2600", help="template N2600 (.xlsm) -> data/duid/template_n2600.xlsm")
+    ap.add_argument("--template-l700", help="template L700 (.xlsm) -> data/duid/template_l700.xlsm")
+    ap.add_argument("--template", help="(lama) sama dengan --template-n700")
     ap.add_argument("--out", default=core.DATA_DIR)
     a = ap.parse_args()
 
@@ -87,9 +96,12 @@ def main():
                 w.writerow(["" if v is None else v for v in r])
     print("NDB   : %d site, %d baris" % (len(semua), n_baris))
 
-    if a.template:
-        shutil.copyfile(a.template, os.path.join(out, "template.xlsm"))
-        print("Template disalin.")
+    for jenis, sumber in (("n700", a.template_n700 or a.template),
+                          ("n2600", a.template_n2600),
+                          ("l700", a.template_l700)):
+        if sumber:
+            shutil.copyfile(sumber, os.path.join(out, "template_%s.xlsm" % jenis))
+            print("Template %s disalin." % jenis.upper())
 
     meta = dict(dibuat=dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
                 wx_duid=len(wx), ndb_site=len(semua), ndb_baris=n_baris,
