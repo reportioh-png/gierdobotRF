@@ -1,12 +1,14 @@
 // /rute <SiteID> [<SiteID> ...] [radius_km]
 // Per site: rute dari titik site per arah azimuth, menuju tetangga di dalam beam (atau sample route radius 1,5 km),
-// kembali ke site; ujung dua azimuth yang dekat boleh digabung. Kipas satu ukuran. Hasil: satu file KML.
-const { PAKAI_BATAS_WILAYAH, MAKS_KM, MAKS_KM_MIN, MAKS_KM_MAX, BEAMWIDTH, MAKS_SITE, WAKTU_MAKS_MS, KIPAS_SERAGAM_SEMUA_SITE, URUTKAN_SITE, RING_AKTIF } = require('../lib/config');
+// kembali ke site; ujung dua azimuth yang dekat boleh digabung. Kipas satu ukuran. Plus rute keliling dan rute handover antar
+// sektor (Az1 -> Az2 -> Az3, beam patokan 5 derajat, tidak keluar dari jarak terjauh rute ke tetangga). Hasil: satu file KML.
+const { PAKAI_BATAS_WILAYAH, MAKS_KM, MAKS_KM_MIN, MAKS_KM_MAX, BEAMWIDTH, MAKS_SITE, WAKTU_MAKS_MS, KIPAS_SERAGAM_SEMUA_SITE, URUTKAN_SITE, RING_AKTIF, HO_AKTIF } = require('../lib/config');
 const { haversine } = require('../lib/geo');
 const { muatSites, muatTetangga, saran } = require('../lib/sites');
 const { ruteSite, ringkasSite } = require('../lib/route');
 const { buatKml } = require('../lib/output');
 const { ruteRing, ringkasRing } = require('../lib/ring');
+const { ruteHandover, ringkasHandover } = require('../lib/handover');
 const jalan = require('../lib/jalan');
 const { simpanRute } = require('../lib/ruteState');
 
@@ -105,7 +107,7 @@ module.exports = {
 
     await jalan.denganModa(moda, async () => {
       const jmlSektor = sites.reduce((a, s) => a + s.az.length, 0);
-      await bot.sendMessage(chatId, `Menyusun rute ${sites.length} site (${jmlSektor} sektor, sample ${maksKm} km). Jalan: ${jalan.nama()}. Tunggu sekitar ${Math.max(10, sites.length * (jalan.nama().startsWith('OSRM') ? 8 : 22))} detik...`);
+      await bot.sendMessage(chatId, `Menyusun rute ${sites.length} site (${jmlSektor} sektor, sample ${maksKm} km). Jalan: ${jalan.nama()}. Tunggu sekitar ${Math.max(10, sites.length * (jalan.nama().startsWith('OSRM') ? 8 : (HO_AKTIF ? 30 : 22)))} detik...`);
       bot.sendChatAction(chatId, 'upload_document').catch(() => {});
 
       jalan.resetStat();
@@ -126,6 +128,10 @@ module.exports = {
         h.ring = await ruteRing(s, db.daftar);
         if (h.ring.galat) { galat = h.ring.galat; pakaiJalan = false; }
       }
+        if (HO_AKTIF && pakaiJalan && !h.galat && Date.now() - mulai <= WAKTU_MAKS_MS) { // rute tambahan handover antar sektor
+          h.ho = await ruteHandover(s, h, db.daftar);
+          if (h.ho.galat) { galat = h.ho.galat; pakaiJalan = false; }
+        }
         hasil.push(h);
       }
 
@@ -140,7 +146,7 @@ module.exports = {
       if (galat) {
         await bot.sendMessage(chatId, `Server jalan tidak bisa dihubungi: ${galat}\nBagian yang terdampak memakai garis lurus atau tidak dibuat. Coba lagi beberapa saat lagi.`);
       }
-      const ringkas = hasil.map((h) => ringkasSite(h) + (h.ring ? `\n${ringkasRing(h.ring)}` : '')).join('\n\n') +
+      const ringkas = hasil.map((h) => ringkasSite(h) + (h.ring ? `\n${ringkasRing(h.ring)}` : '') + (h.ho ? `\n${ringkasHandover(h.ho)}` : '')).join('\n\n') +
         (terlewat.length ? `\n\nWaktu habis, belum diproses: ${terlewat.join(', ')}. Kirim lagi site tersebut.` : '');
       for (const bagian of potongPesan(ringkas)) await bot.sendMessage(chatId, bagian);
 

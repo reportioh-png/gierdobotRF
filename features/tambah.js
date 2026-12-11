@@ -6,6 +6,7 @@ const C = require('../lib/config');
 const { muatSites, muatTetangga, saran } = require('../lib/sites');
 const { ruteSite, ringkasSite } = require('../lib/route');
 const { ruteRing } = require('../lib/ring');
+const { ruteHandover } = require('../lib/handover');
 const { buatKml } = require('../lib/output');
 const { buatTambahan, pasangTambahan, ringkasTambahan, norm } = require('../lib/ruteTambahan');
 const { simpanRute, ambilRute } = require('../lib/ruteState');
@@ -77,6 +78,7 @@ async function jalankan(bot, msg, { siteId, azimuths, radiusKm, moda }) {
       h = await ruteSite(s, db.daftar, radius, C.BEAMWIDTH, true, batas);
       h.no = hasil.length + 1;
       if (C.RING_AKTIF && !h.galat) { h.ring = await ruteRing(s, db.daftar); if (h.ring.galat) galat = h.ring.galat; }
+      if (C.HO_AKTIF && !h.galat) { h.ho = await ruteHandover(s, h, db.daftar); if (h.ho.galat) galat = h.ho.galat; }
       if (h.galat) galat = h.galat;
       hasil.push(h);
       catatanSite = `Site ${s.id} belum ada di rute terakhir, jadi rute standarnya dibuat dulu lalu ditambah rute arah yang diminta.`;
