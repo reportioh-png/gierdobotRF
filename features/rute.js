@@ -146,7 +146,11 @@ module.exports = {
       if (galat) {
         await bot.sendMessage(chatId, `Server jalan tidak bisa dihubungi: ${galat}\nBagian yang terdampak memakai garis lurus atau tidak dibuat. Coba lagi beberapa saat lagi.`);
       }
-      const ringkas = hasil.map((h) => ringkasSite(h) + (h.ring ? `\n${ringkasRing(h.ring)}` : '') + (h.ho ? `\n${ringkasHandover(h.ho)}` : '')).join('\n\n') +
+      // Pesan singkat untuk tim DT: tanpa rincian teknis
+      const tanpaRute = hasil.flatMap((h) => h.sektor.filter((x) => !x.ada).map((x) => `${h.site.id} Az${x.az}`));
+      const ringkas = `Rute ${hasil.map((h) => h.site.id).join(', ')} sudah dibuat (KML terlampir).\n` +
+        (tanpaRute.length ? `Sektor tanpa rute: ${tanpaRute.join(', ')}.\n` : '') +
+        'Ini hanya referensi, kami tidak dapat melihat kondisi aktual di lapangan. Silakan dicek kembali.' +
         (terlewat.length ? `\n\nWaktu habis, belum diproses: ${terlewat.join(', ')}. Kirim lagi site tersebut.` : '');
       for (const bagian of potongPesan(ringkas)) await bot.sendMessage(chatId, bagian);
 

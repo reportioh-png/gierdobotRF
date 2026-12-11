@@ -98,7 +98,8 @@ async function jalankan(bot, msg, { siteId, azimuths, radiusKm, moda }) {
 
   if (jalan.stat.fallback > 0) await bot.sendMessage(chatId, `Server jalan kecil (Valhalla) bermasalah: ${jalan.stat.galat}\nBagian yang terdampak memakai OSRM (hanya jalan besar, mobil).`);
   if (galat) await bot.sendMessage(chatId, `Server jalan tidak bisa dihubungi: ${galat}\nBagian yang terdampak memakai garis lurus atau tidak dibuat. Coba lagi beberapa saat lagi.`);
-  for (const bagian of potongPesan((catatanSite ? `${catatanSite}\n\n` : '') + ringkasan.join('\n\n'))) await bot.sendMessage(chatId, bagian);
+  if (!berhasil.length) for (const bagian of potongPesan((catatanSite ? `${catatanSite}\n\n` : '') + ringkasan.join('\n\n'))) await bot.sendMessage(chatId, bagian);
+  else await bot.sendMessage(chatId, `Rute tambahan ${berhasil.map((x) => `Az${x.az}`).join(', ')} untuk ${s.id} sudah dibuat (KML terlampir).\nIni hanya referensi, kami tidak dapat melihat kondisi aktual di lapangan. Silakan dicek kembali.`);
 
   if (!berhasil.length) {
     return { ok: false, pesan: `Rute tambahan tidak dibuat: ${ringkasan.join(' | ')}` };
