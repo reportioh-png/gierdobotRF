@@ -107,7 +107,7 @@ module.exports = {
 
     await jalan.denganModa(moda, async () => {
       const jmlSektor = sites.reduce((a, s) => a + s.az.length, 0);
-      await bot.sendMessage(chatId, `Menyusun rute ${sites.length} site (${jmlSektor} sektor, sample ${maksKm} km). Jalan: ${jalan.nama()}. Tunggu sekitar ${Math.max(10, sites.length * (jalan.nama().startsWith('OSRM') ? 8 : (HO_AKTIF ? 30 : 22)))} detik...`);
+      await bot.sendMessage(chatId, `Menyusun rute ${sites.length} site (${jmlSektor} sektor, sample ${maksKm} km). Jalan: ${jalan.nama()}. Tunggu sekitar ${Math.max(10, sites.length * (jalan.nama().startsWith('OSRM') ? 8 : (HO_AKTIF ? 38 : 22)))} detik...`);
       bot.sendChatAction(chatId, 'upload_document').catch(() => {});
 
       jalan.resetStat();
