@@ -148,8 +148,16 @@ module.exports = {
       }
       // Pesan singkat untuk tim DT: tanpa rincian teknis
       const tanpaRute = hasil.flatMap((h) => h.sektor.filter((x) => !x.ada).map((x) => `${h.site.id} Az${x.az}`));
+      const alasanHo = (h) => {
+        if (!HO_AKTIF) return null;
+        if (!h.ho) return 'tidak dijalankan (waktu habis, server jalan bermasalah, atau rute site gagal)';
+        if (h.ho.ok) return null;
+        return [...h.ho.catatan, ...h.ho.pita.flatMap((p) => p.catatan)].join('; ') || 'tidak ada jalan yang terhubung';
+      };
+      const tanpaHo = hasil.map((h) => ({ id: h.site.id, a: alasanHo(h) })).filter((x) => x.a)
+        .map((x) => `Handover ${x.id} tidak dibuat: ${x.a}.\n`).join('');
       const ringkas = `Rute ${hasil.map((h) => h.site.id).join(', ')} sudah dibuat (KML terlampir).\n` +
-        (tanpaRute.length ? `Sektor tanpa rute: ${tanpaRute.join(', ')}.\n` : '') +
+        (tanpaRute.length ? `Sektor tanpa rute: ${tanpaRute.join(', ')}.\n` : '') + tanpaHo +
         'Ini hanya referensi, kami tidak dapat melihat kondisi aktual di lapangan. Silakan dicek kembali.' +
         (terlewat.length ? `\n\nWaktu habis, belum diproses: ${terlewat.join(', ')}. Kirim lagi site tersebut.` : '');
       for (const bagian of potongPesan(ringkas)) await bot.sendMessage(chatId, bagian);
