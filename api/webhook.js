@@ -4,6 +4,12 @@
 process.env.NTBA_FIX_350 = process.env.NTBA_FIX_350 || '1';
 const TelegramBot = require('node-telegram-bot-api');
 const { handleUpdate } = require('../features');
+const { sudahDiproses } = require('../lib/chatMemory');
+
+// waitUntil: jawab Telegram segera, pekerjaan lanjut di latar belakang (Vercel). Tanpa paket ini: jawab setelah selesai seperti dulu.
+let waitUntil = null;
+try { ({ waitUntil } = require('@vercel/functions')); } catch (e) { waitUntil = null; }
+const terlihat = new Set(); // cadangan di memori bila Redis tidak tersedia
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const SECRET = process.env.WEBHOOK_SECRET || '';
@@ -47,15 +53,36 @@ module.exports = async (req, res) => {
     return;
   }
 
-  try {
-    await handleUpdate(bot, req.body, {
-      allowedIds: ALLOWED_IDS,
-      allowedGroupIds: ALLOWED_GROUP_IDS,
-      botUsername: BOT_USERNAME,
-    });
-  } catch (err) {
-    console.error('[webhook]', err && err.message);
+  // Abaikan update yang sama (Telegram mengirim ulang kalau jawaban terlambat)
+  const uid = req.body && req.body.update_id;
+  if (uid != null) {
+    if (terlihat.has(uid)) { res.status(200).send('OK'); return; }
+    terlihat.add(uid);
+    if (terlihat.size > 300) terlihat.delete(terlihat.values().next().value);
+    try {
+      if (await sudahDiproses(uid)) { res.status(200).send('OK'); return; }
+    } catch (err) {
+      console.error('[webhook] cek duplikat gagal:', err && err.message);
+    }
   }
 
+  const kerja = (async () => {
+    try {
+      await handleUpdate(bot, req.body, {
+        allowedIds: ALLOWED_IDS,
+        allowedGroupIds: ALLOWED_GROUP_IDS,
+        botUsername: BOT_USERNAME,
+      });
+    } catch (err) {
+      console.error('[webhook]', err && err.message);
+    }
+  })();
+
+  if (waitUntil) {
+    waitUntil(kerja);
+    res.status(200).send('OK'); // jawab cepat; proses lanjut di latar belakang
+    return;
+  }
+  await kerja;
   res.status(200).send('OK');
 };

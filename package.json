@@ -10,6 +10,7 @@
   "dependencies": {
     "@google/genai": "^3.8.0",
     "@upstash/redis": "^1.41.1",
+    "@vercel/functions": "^4.0.0",
     "node-telegram-bot-api": "^0.64.0",
     "xlsx": "0.18.5"
   }

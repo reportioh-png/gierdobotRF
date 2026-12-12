@@ -105,6 +105,7 @@ module.exports = {
       return;
     }
 
+    const batasWaktu = Date.now() + WAKTU_MAKS_MS; // setelah ini tidak ada permintaan jalan baru
     await jalan.denganModa(moda, async () => {
       const jmlSektor = sites.reduce((a, s) => a + s.az.length, 0);
       await bot.sendMessage(chatId, `Menyusun rute ${sites.length} site (${jmlSektor} sektor, sample ${maksKm} km). Jalan: ${jalan.nama()}. Tunggu sekitar ${Math.max(10, sites.length * (jalan.nama().startsWith('OSRM') ? 8 : (HO_AKTIF ? 38 : 22)))} detik...`);
@@ -144,7 +145,9 @@ module.exports = {
         await bot.sendMessage(chatId, `Server jalan kecil (Valhalla) bermasalah: ${jalan.stat.galat}\nBagian yang terdampak memakai OSRM (hanya jalan besar, mobil). Coba lagi beberapa saat lagi kalau ingin jalan kecil.`);
       }
       if (galat) {
-        await bot.sendMessage(chatId, `Server jalan tidak bisa dihubungi: ${galat}\nBagian yang terdampak memakai garis lurus atau tidak dibuat. Coba lagi beberapa saat lagi.`);
+        await bot.sendMessage(chatId, /waktu penyusunan/.test(galat)
+          ? 'Waktu penyusunan rute habis, jadi sebagian bagian memakai garis lurus atau tidak dibuat. Kirim site lebih sedikit per perintah.'
+          : `Server jalan tidak bisa dihubungi: ${galat}\nBagian yang terdampak memakai garis lurus atau tidak dibuat. Coba lagi beberapa saat lagi.`);
       }
       // Pesan singkat untuk tim DT: tanpa rincian teknis
       const tanpaRute = hasil.flatMap((h) => h.sektor.filter((x) => !x.ada).map((x) => `${h.site.id} Az${x.az}`));
@@ -169,6 +172,6 @@ module.exports = {
       // simpan sebagai "rute terakhir" agar bisa ditambah rute arah tertentu (lewat AI atau /tambah)
       if (msg.from) await simpanRute(chatId, msg.from.id, { hasil, maksKm, moda });
 
-    });
+    }, batasWaktu);
   },
 };
