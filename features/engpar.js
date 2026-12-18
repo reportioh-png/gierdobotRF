@@ -1,17 +1,19 @@
 // /engpar <SiteID> [<SiteID> ...]
-// Mengambil data Engpar LTE (data/lte, data/lte_index.csv) dan Engpar NR (data/engpar.csv) untuk site input + tetangga
-// pertama + tetangga kedua, lalu mengirim keduanya sekaligus sebagai dua file xlsx (LTE dan NR).
+// Mengambil data Engpar 2G (data/g2, data/g2_index.csv), LTE (data/lte, data/lte_index.csv) dan NR (data/engpar.csv)
+// untuk site input + tetangga pertama + tetangga kedua, lalu mengirim ketiganya sekaligus sebagai tiga file xlsx (2G, LTE, NR).
 // Site tanpa tetangga berdata: semua site dalam radius (ENGPAR_RADIUS_KM) dari titiknya. Dipilih terpisah untuk tiap teknologi.
 const XLSX = require('xlsx');
 const { ENGPAR_RADIUS_KM, ENGPAR_MAKS_INPUT } = require('../lib/config');
 const { muatEngpar, pilihSite } = require('../lib/engpar');
 const { muatEngparLte } = require('../lib/engpar_lte');
+const { muatEngpar2g } = require('../lib/engpar_2g');
 const { muatTetangga, muatSites } = require('../lib/sites');
 
 const aman = (t) => String(t).replace(/[^A-Za-z0-9_.-]/g, '_');
 const URUT = { Input: 0, 'Tetangga 1': 1, 'Tetangga 2': 2 };
 const rank = (relasi) => (relasi in URUT ? URUT[relasi] : 3);
 const TEKNOLOGI = [
+  { nama: '2G', muat: muatEngpar2g },
   { nama: 'LTE', muat: muatEngparLte },
   { nama: 'NR', muat: muatEngpar },
 ];
@@ -71,13 +73,13 @@ function buatXlsx(h) {
 
 module.exports = {
   command: 'engpar',
-  description: 'Data Engpar LTE + NR site + tetangga 1 & 2 (xlsx). Contoh: /engpar 11CLG0137',
+  description: 'Data Engpar 2G + LTE + NR site + tetangga 1 & 2 (xlsx). Contoh: /engpar 11CLG0137',
 
   execute: async (bot, msg, args) => {
     const chatId = msg.chat.id;
     const input = [...new Set(args.join(' ').replace(/["'“”‘’]/g, ' ').split(/[\s,;]+/).filter(Boolean).map((x) => x.toUpperCase()))];
     if (!input.length) {
-      await bot.sendMessage(chatId, 'Format: /engpar <SiteID> [<SiteID> ...]\nContoh:\n/engpar 11CLG0137\n/engpar 11CLG0137 11CLG0138\n\nIsi: Engpar LTE dan Engpar NR (dua file), masing-masing site itu + tetangga pertama + tetangga kedua. Kalau site tidak punya tetangga: semua site dalam radius ' + ENGPAR_RADIUS_KM + ' km.');
+      await bot.sendMessage(chatId, 'Format: /engpar <SiteID> [<SiteID> ...]\nContoh:\n/engpar 11CLG0137\n/engpar 11CLG0137 11CLG0138\n\nIsi: Engpar 2G, LTE, dan NR (tiga file), masing-masing site itu + tetangga pertama + tetangga kedua. Kalau site tidak punya tetangga: semua site dalam radius ' + ENGPAR_RADIUS_KM + ' km.');
       return;
     }
     if (input.length > ENGPAR_MAKS_INPUT) {

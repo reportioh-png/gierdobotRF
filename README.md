@@ -13,6 +13,8 @@ data/sites.csv     database site (SiteID, Longitude, Latitude, Azimuth)
 data/engpar.csv    data Engpar NR, satu baris per cell (dari NR_All.xlsx)
 data/lte/          data Engpar LTE dipecah per kode wilayah SiteID, format .csv.gz (dari LTE_All.xlsx)
 data/lte_index.csv indeks Engpar LTE: SiteID, nama file, koordinat
+data/g2/           data Engpar 2G dipecah per kode wilayah SiteID, format .csv.gz (dari 2G_All.xlsx)
+data/g2_index.csv  indeks Engpar 2G: SiteID, nama file, koordinat
 ```
 
 ## Pemasangan
@@ -89,24 +91,24 @@ satu baris per sektor. Kalau ada SiteID dengan koordinat berbeda, yang dipakai a
 
 `/engpar <SiteID> [<SiteID> ...]`, contoh: `/engpar 13BDG0001` atau `/engpar 13BDG0001 13BDG0002`.
 
-Bot mengambil baris Engpar **LTE** (`data/lte`) dan **NR** (`data/engpar.csv`) sekaligus untuk:
+Bot mengambil baris Engpar **2G** (`data/g2`), **LTE** (`data/lte`) dan **NR** (`data/engpar.csv`) sekaligus untuk:
 
-1. site yang diketik (di LTE kolom `eNodeB Name` = SiteID),
+1. site yang diketik (di LTE kolom `eNodeB Name` = SiteID; di 2G tidak ada kolom SiteID, jadi SiteID = bagian `Cell Name` sebelum underscore pertama),
 2. **tetangga pertama** (dari `data/tetangga.csv`),
 3. **tetangga kedua** (tetangga dari tiap tetangga pertama, tanpa duplikat),
 
-lalu mengirim dua file: **`engpar_<SiteID>_LTE.xlsx`** dan **`engpar_<SiteID>_NR.xlsx`**. Tiap file berisi sheet `Engpar`
+lalu mengirim tiga file: **`engpar_<SiteID>_2G.xlsx`**, **`engpar_<SiteID>_LTE.xlsx`**, dan **`engpar_<SiteID>_NR.xlsx`**. Tiap file berisi sheet `Engpar`
 (kolom sama seperti file asli) dan sheet `Relasi` (tiap site: Input / Tetangga 1 / Tetangga 2 / Radius, lewat site mana,
-jumlah cell). Pemilihan site dilakukan terpisah untuk tiap teknologi, jadi jumlah site LTE dan NR bisa berbeda.
+jumlah cell). Pemilihan site dilakukan terpisah untuk tiap teknologi, jadi jumlah site 2G, LTE, dan NR bisa berbeda.
 
 - Tetangga yang tidak punya data di teknologi itu dilewati, tapi tetangga dari tetangga itu tetap dihitung.
 - **Site tanpa tetangga** (atau semua tetangganya tidak punya data): diambil semua site berdata dalam radius
   5 km (`ENGPAR_RADIUS_KM`) dari koordinat site itu, diurutkan dari yang terdekat.
-- Site yang hanya ada di satu teknologi: file teknologi itu tetap dikirim, dan balasan menyebut "tidak ada data LTE/NR".
+- Site yang hanya ada di satu teknologi: file teknologi itu tetap dikirim, dan balasan menyebut "tidak ada data 2G/LTE/NR".
   SiteID yang tidak ada di keduanya dilaporkan sebagai tidak ditemukan.
 - Nama site yang punya beberapa koordinat di Engpar: titik pusat radius = koordinat yang dipakai paling banyak cell.
 - Banyak site: hasilnya digabung tanpa duplikat. Maksimal 10 SiteID per perintah (`ENGPAR_MAKS_INPUT`).
-- Baris Engpar LTE dipakai apa adanya, termasuk baris cell yang sama dengan TAC berbeda.
+- Baris Engpar LTE dipakai apa adanya, termasuk baris cell yang sama dengan TAC berbeda. Begitu juga 2G: baris cell yang sama dengan LAC berbeda tetap ada (hanya baris yang persis kembar di semua kolom yang dibuang saat data disiapkan).
 
 ### Memperbarui data Engpar
 
@@ -115,12 +117,13 @@ Di komputer Anda (butuh Python dan `pip install openpyxl`):
 ```
 python tools/buat_engpar.py NR_All.xlsx data/engpar.csv
 python tools/buat_engpar_lte.py LTE_All.xlsx data
+python tools/buat_engpar_2g.py 2G_All.xlsx data
 ```
 
 NR: unggah `data/engpar.csv` yang baru ke GitHub (menimpa nama yang sama, sekitar 10 MB). LTE: unggah isi folder `data/lte`
 dan `data/lte_index.csv` (menimpa). Data LTE sekitar 600 ribu baris, jadi dipecah menjadi puluhan file `.csv.gz`
 (total sekitar 8 MB) supaya muat di GitHub dan cepat dibaca bot; membaca file xlsx-nya di komputer bisa memakan beberapa menit.
-Vercel deploy ulang otomatis.
+2G: unggah isi folder `data/g2` dan `data/g2_index.csv` (menimpa; sekitar 2 MB, 25 file). Vercel deploy ulang otomatis.
 
 ## Rute tambahan arah azimuth (lewat AI)
 
